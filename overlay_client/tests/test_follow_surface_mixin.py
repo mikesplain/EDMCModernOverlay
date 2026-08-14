@@ -243,6 +243,7 @@ def test_normalise_tracker_geometry_updates_logs(monkeypatch: pytest.MonkeyPatch
 
 
 def test_handle_missing_follow_state_force_render_enables_visibility(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("overlay_client.follow_surface.sys.platform", "linux")
     stub = _FollowSurfaceStub()
     stub._force_render = True
     applied: list[bool] = []

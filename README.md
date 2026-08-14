@@ -20,8 +20,9 @@ CMDRs can customize the placement of plugin payloads on their game window using 
 - Custom placement of Plugin overlays using the Overlay Controller (see the [Wiki for Overlay Controller](https://github.com/SweetJonnySauce/EDMCModernOverlay/wiki/Overlay-Controller))
 - Works in borderless or windowed mode on any display size
 - Cross platform for Windows and Linux
-- Supports Debian/Ubuntu, Fedora (dnf), openSUSE, Arch, and Bazzite (rpm-ostree)
+- Supports Debian/Ubuntu, Fedora (dnf), openSUSE, Arch, Bazzite (rpm-ostree), and immutable SteamOS
 - Supports host and Flatpak installs of EDMC on Linux
+- Supports Steam Deck Gaming Mode through Gamescope's external-overlay interface
 - Code is 100% Python
 - Numerous development features for EDMC Plugin DevelopersS
 
@@ -29,6 +30,8 @@ CMDRs can customize the placement of plugin payloads on their game window using 
 
 ## Installation
 See the [Wiki for Prerequisites and Installation](https://github.com/SweetJonnySauce/EDMCModernOverlay/wiki/Installation). Refer to the [Installation FAQ](https://github.com/SweetJonnySauce/EDMCModernOverlay/wiki/Installation-FAQs) for more OS and distro specific details.
+
+Steam Deck users should follow the dedicated [SteamOS Gaming Mode instructions](docs/wiki/Installation.md#steam-deck--steamos-gaming-mode). Steam's Performance Overlay and Modern Overlay cannot be displayed simultaneously; disabling the Performance Overlay restores Modern Overlay automatically.
 
 ## Upgrades
 See the [Wiki for Upgrading](https://github.com/SweetJonnySauce/EDMCModernOverlay/wiki/Upgrading)

@@ -11,6 +11,8 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QGuiApplication, QWindow
 from PyQt6.QtWidgets import QWidget
 
+from overlay_client.gamescope_x11 import apply_gamescope_external_overlay
+
 MonitorSnapshot = Tuple[str, int, int, int, int]
 
 
@@ -23,6 +25,7 @@ class PlatformContext:
     force_xwayland: bool = False
     flatpak: bool = False
     flatpak_app: str = ""
+    gamescope: bool = False
 
 
 class _IntegrationBase:
@@ -86,6 +89,42 @@ class _XcbIntegration(_IntegrationBase):
 
     # No extra logic; base implementation suffices.
     pass
+
+
+class _GamescopeXcbIntegration(_XcbIntegration):
+    """XCB integration that marks the rendered surface as a Gamescope overlay."""
+
+    def __init__(self, widget: QWidget, logger: logging.Logger, context: PlatformContext) -> None:
+        super().__init__(widget, logger, context)
+        self._applied_window_id: Optional[int] = None
+        self._last_failure: Optional[str] = None
+
+    def prepare_window(self, window: Optional[QWindow]) -> None:
+        super().prepare_window(window)
+        if window is None:
+            return
+        try:
+            window_id = int(self._widget.winId())
+        except (AttributeError, RuntimeError, TypeError, ValueError) as exc:
+            reason = f"unable to resolve native X11 window id: {exc}"
+            if reason != self._last_failure:
+                self._logger.warning("Gamescope overlay property not applied: %s", reason)
+                self._last_failure = reason
+            return
+        if window_id == self._applied_window_id:
+            return
+        result = apply_gamescope_external_overlay(window_id)
+        if result.applied:
+            self._applied_window_id = window_id
+            self._last_failure = None
+            self._logger.info(
+                "Applied GAMESCOPE_EXTERNAL_OVERLAY to overlay window %s",
+                hex(window_id),
+            )
+            return
+        if result.reason != self._last_failure:
+            self._logger.warning("Gamescope overlay property not applied: %s", result.reason)
+            self._last_failure = result.reason
 
 
 class _WaylandIntegration(_IntegrationBase):
@@ -252,6 +291,9 @@ class PlatformController:
         if sys.platform.startswith("win"):
             self._logger.debug("Selecting Windows integration for overlay client")
             return _WindowsIntegration(self._widget, self._logger, self._context)
+        if self._context.gamescope:
+            self._logger.debug("Selecting Gamescope XCB integration for overlay client")
+            return _GamescopeXcbIntegration(self._widget, self._logger, self._context)
         if self._context.force_xwayland or self._platform_name.startswith("xcb"):
             self._logger.debug("Selecting XCB/X11 integration for overlay client")
             return _XcbIntegration(self._widget, self._logger, self._context)

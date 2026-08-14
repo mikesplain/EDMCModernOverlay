@@ -940,12 +940,18 @@ class ControlSurfaceMixin:
             flatpak_app_label = self._platform_context.flatpak_app
         else:
             flatpak_app_label = str(flatpak_app_value)
+        gamescope_value = context_payload.get("gamescope")
+        if gamescope_value is None:
+            gamescope_flag = self._platform_context.gamescope
+        else:
+            gamescope_flag = bool(gamescope_value)
         new_context = PlatformContext(
             session_type=session,
             compositor=compositor,
             force_xwayland=force_flag,
             flatpak=flatpak_flag,
             flatpak_app=flatpak_app_label,
+            gamescope=gamescope_flag,
         )
         if new_context == self._platform_context:
             return
@@ -956,11 +962,12 @@ class ControlSurfaceMixin:
         self._interaction_controller.reapply_current(reason="platform_context_update")
         self._restore_drag_interactivity()
         _CLIENT_LOGGER.debug(
-            "Platform context updated: session=%s compositor=%s force_xwayland=%s flatpak=%s",
+            "Platform context updated: session=%s compositor=%s force_xwayland=%s flatpak=%s gamescope=%s",
             new_context.session_type or "unknown",
             new_context.compositor or "unknown",
             new_context.force_xwayland,
             new_context.flatpak,
+            new_context.gamescope,
         )
         self._status = self._format_status_message(self._status_raw)
         if self._show_status and self._status:

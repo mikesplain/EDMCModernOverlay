@@ -99,6 +99,18 @@ The Linux installer detects Bazzite via `/run/ostree-booted` and `ID=bazzite`, s
 - If you decline layering, you can choose to skip dependency installation and continue (manage packages manually).
 - Only Bazzite is mapped to the rpm-ostree profile right now; other rpm-ostree variants are not auto-mapped yet.
 
+## How do I install on Steam Deck / SteamOS?
+
+Install Flatpak EDMC and run the Linux release installer in Desktop Mode. The
+installer detects SteamOS as immutable, validates the existing host tools and
+Python venv support, and performs no `pacman` or read-only filesystem changes.
+Add EDMC to Steam as a non-Steam game, launch it in Gaming Mode, and then launch
+Elite. Gamescope display selection and the external-overlay property are
+automatic; `wmctrl` is not required.
+
+Keep Steam's Performance Overlay disabled while using Modern Overlay. Enabling
+it hides Modern Overlay until the Performance Overlay is disabled again.
+
 ## Emoji characters show up as squares. How do I fix it?
 
 Source Sans 3 (the default HUD font) does not include emoji glyphs, so 📝 and friends render as tofu unless a fallback font is configured. Drop an emoji-capable font such as [Noto Color Emoji](https://github.com/googlefonts/noto-emoji) into `overlay_client/fonts/` and list it in `overlay_client/fonts/emoji_fallbacks.txt`. Each line can reference either a font file in that directory (`NotoColorEmoji.ttf`) or an installed family name (`Segoe UI Emoji`, `Twemoji Mozilla`, etc.). The overlay loads the fonts at startup and automatically falls back to the first family that contains the requested glyph, so messages published by plugins can freely include emoji once the font is available.

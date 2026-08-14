@@ -16,10 +16,12 @@ def _initial_platform_context(initial: "InitialClientSettings") -> PlatformConte
     compositor = os.environ.get("EDMC_OVERLAY_COMPOSITOR") or ""
     flatpak_flag = os.environ.get("EDMC_OVERLAY_IS_FLATPAK") == "1"
     flatpak_app = os.environ.get("EDMC_OVERLAY_FLATPAK_ID") or ""
+    gamescope = os.environ.get("EDMC_OVERLAY_GAMESCOPE") == "1" or compositor.lower() == "gamescope"
     return PlatformContext(
         session_type=session,
         compositor=compositor,
         force_xwayland=bool(initial.force_xwayland or force_env),
         flatpak=flatpak_flag,
         flatpak_app=flatpak_app,
+        gamescope=gamescope,
     )

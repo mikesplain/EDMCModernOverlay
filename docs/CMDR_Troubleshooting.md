@@ -11,7 +11,7 @@ Below are some basic troubleshooting steps if you can't get the overlay to work.
 | Is that plugin's Overlay capabilities enabled in EDMC Settings? | Go to the respective plugin tab (not the EDMCModernOverlay tab) in EDMC Settings (File > Settings) and enable the overlay. Test that overlay in-game to see if an overlay shows up. |
 | I still don't see any in-game overlays. | Try sending a test overlay. You can trigger a test overlay by typing in the chat launch command and passing the test argument. On default install, type `!ovr test` in the game chat panel (also triggered from EDMCModernOverlay settings pane in EDMC). You should see a test overlay with black background in the middle of the game window. See [Chat Commands](https://github.com/SweetJonnySauce/EDMCModernOverlay/wiki/Chat-Command) for more info on `!ovr` arguements. |
 | I don't see the test overlay when triggered. | Make sure the game has focus after triggering the test overlay (i.e. alt-tab to the game). |
+| Modern Overlay disappears on Steam Deck when I enable Steam's Performance Overlay. | Gamescope displays the Performance Overlay instead of Modern Overlay while it is enabled. Disable Steam's Performance Overlay; Modern Overlay should return automatically. Steam and Quick Access menus also hide Modern Overlay while open, which is expected. |
 | I still don't see the test overlay or any other plugin overlays in-game | Contact me for additional support and troubleshooting. |
-
 
 
