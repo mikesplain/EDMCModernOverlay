@@ -11,6 +11,8 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional, Protocol, Tuple
 
+from overlay_client.gamescope_geometry import select_gamescope_output
+
 
 @dataclass(slots=True)
 class WindowState:
@@ -161,6 +163,46 @@ class WindowTracker(Protocol):
         ...
 
 
+class GamescopeFixedOutputTracker:
+    """Track Gamescope's root Qt screen instead of a game window."""
+
+    def __init__(self, logger: logging.Logger, monitor_provider: Optional[MonitorProvider]) -> None:
+        self._logger = logger
+        self._monitor_provider = monitor_provider
+        self._last_geometry: Optional[Tuple[int, int, int, int]] = None
+
+    def set_monitor_provider(self, provider: Optional[MonitorProvider]) -> None:
+        self._monitor_provider = provider
+
+    def poll(self) -> Optional[WindowState]:
+        monitor = select_gamescope_output(_invoke_monitor_provider(self._monitor_provider, self._logger))
+        if monitor is None:
+            return None
+        name, x, y, width, height = monitor
+        geometry = (x, y, width, height)
+        if geometry != self._last_geometry:
+            self._logger.info(
+                "Gamescope fixed output selected: %s %dx%d@(%d,%d)",
+                name,
+                width,
+                height,
+                x,
+                y,
+            )
+            self._last_geometry = geometry
+        return WindowState(
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            is_foreground=True,
+            is_visible=True,
+            identifier="",
+            global_x=x,
+            global_y=y,
+        )
+
+
 def create_elite_window_tracker(
     logger: logging.Logger,
     title_hint: str = "elite - dangerous",
@@ -180,6 +222,10 @@ def create_elite_window_tracker(
         session = (os.environ.get("EDMC_OVERLAY_SESSION_TYPE") or os.environ.get("XDG_SESSION_TYPE") or "").lower()
         compositor = (os.environ.get("EDMC_OVERLAY_COMPOSITOR") or "").lower()
         force_xwayland = os.environ.get("EDMC_OVERLAY_FORCE_XWAYLAND") == "1"
+        gamescope = os.environ.get("EDMC_OVERLAY_GAMESCOPE") == "1" or compositor == "gamescope"
+        if gamescope:
+            logger.info("Gamescope detected; using fixed-output tracking without wmctrl")
+            return GamescopeFixedOutputTracker(logger, monitor_provider)
         if session == "wayland" and not force_xwayland:
             tracker = _create_wayland_tracker(logger, title_hint, monitor_provider, compositor)
             if tracker is not None:

@@ -33,3 +33,48 @@ Download the latest `EDMCModernOverlay-linux-<version>.tar.gz` file from Assets 
 This will include `EDMCModernOverlay/`, `install_linux.sh`, the distro manifest `install_matrix.json`, and `checksums.txt` which is used to ensure file integrity of the downloaded archive file. Extract the archive and run `install_linux.sh` from the extracted directory via a terminal window.
 
 Run `./install_linux.sh -h` from the command line for more options.
+
+### Steam Deck / SteamOS Gaming Mode
+
+SteamOS is immutable and must not be treated as mutable Arch Linux. Install in
+Desktop Mode using the Linux release archive and its normal installer:
+
+1. Install the Flatpak build of EDMarketConnector.
+2. Exit EDMC before running the installer.
+3. Extract `EDMCModernOverlay-linux-<version>.tar.gz`.
+4. Run `./install_linux.sh` from the extracted directory.
+5. Confirm the installer selects `SteamOS (immutable)` and reports that host
+   validation passed.
+
+The SteamOS profile never runs `pacman`, disables read-only mode, or modifies
+the base image. It validates `python3`, Python venv support, `rsync`, and
+`xprop`; `xwininfo`, `curl`, and `flatpak` are reported as optional helpers.
+If a required capability is missing, the installer stops with guidance rather
+than offering to mutate SteamOS.
+
+After installation:
+
+1. Add the Flatpak EDMarketConnector application to Steam as a non-Steam game
+   from Desktop Mode if it is not already available in Gaming Mode.
+2. Return to Gaming Mode and launch EDMarketConnector.
+3. Launch Elite Dangerous.
+4. Trigger **Test Overlay** in EDMCModernOverlay settings or use the configured
+   test command after the game starts.
+
+Modern Overlay automatically detects Gamescope, launches its host client on
+Gamescope's root XWayland display with the Qt XCB backend, fills the active
+Steam Deck output, and marks only the rendered window as an external overlay.
+No `DISPLAY` override or `wmctrl` installation is required.
+
+Steam's Performance Overlay competes for Gamescope's external-overlay slot.
+When the Performance Overlay is enabled, Modern Overlay is hidden; disabling
+it restores Modern Overlay automatically. The Steam and Quick Access menus also
+hide Modern Overlay while open and restore it when closed, which is expected.
+
+For a safe installer preview, run:
+
+```bash
+./install_linux.sh --dry-run --profile steamos
+```
+
+Do not run `steamos-readonly disable` or use `pacman` for Modern Overlay.

@@ -1,5 +1,7 @@
+import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -113,6 +115,76 @@ echo "PROFILE_SOURCE=${{PROFILE_SOURCE:-}}"
     lines = dict(line.split("=", 1) for line in output.strip().splitlines() if "=" in line)
     assert lines.get("PROFILE_ID") == "fedora-ostree"
     assert lines.get("PROFILE_SOURCE") == "auto"
+
+
+def test_steamos_routes_to_immutable_profile() -> None:
+    env = os.environ.copy()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        installer_path = _write_trimmed_installer(tmpdir)
+        os_release = Path(tmpdir) / "os-release"
+        os_release.write_text("ID=steamos\nID_LIKE=arch\n", encoding="utf-8")
+        env["MODERN_OVERLAY_OS_RELEASE_PATH"] = str(os_release)
+        script = f"""
+export MODERN_OVERLAY_INSTALLER_IMPORT=1
+source "{installer_path}"
+PROFILE_SELECTED=0
+PROFILE_OVERRIDE=""
+auto_detect_profile
+echo "PROFILE_ID=${{PROFILE_ID:-}}"
+echo "PROFILE_IMMUTABLE=${{PROFILE_IMMUTABLE:-}}"
+echo "INSTALL_COMMAND=${{PKG_INSTALL_CMD[*]:-}}"
+"""
+        output = _run_bash(script, env)
+    lines = dict(line.split("=", 1) for line in output.strip().splitlines() if "=" in line)
+    assert lines.get("PROFILE_ID") == "steamos"
+    assert lines.get("PROFILE_IMMUTABLE") == "1"
+    assert lines.get("INSTALL_COMMAND") == ""
+
+
+def test_steamos_profile_has_no_mutating_packages_or_manager() -> None:
+    matrix = json.loads((REPO_ROOT / "scripts" / "install_matrix.json").read_text(encoding="utf-8"))
+    profile = next(item for item in matrix["distros"] if item["id"] == "steamos")
+
+    assert profile["immutable"] is True
+    assert profile["pkg_manager"] == {}
+    assert all(not values for values in profile["packages"].values())
+    assert "xprop" in profile["validation"]["required_commands"]
+    assert "wmctrl" not in json.dumps(profile)
+
+
+def test_steamos_dependency_flow_validates_without_pacman() -> None:
+    env = os.environ.copy()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        installer_path = _write_trimmed_installer(tmpdir)
+        marker = Path(tmpdir) / "pacman-called"
+        (Path(tmpdir) / "python3").symlink_to(sys.executable)
+        for command_name in ("rsync", "xprop"):
+            command_path = Path(tmpdir) / command_name
+            command_path.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            command_path.chmod(0o755)
+        pacman_path = Path(tmpdir) / "pacman"
+        pacman_path.write_text(
+            f"#!/usr/bin/env bash\nprintf called > {marker}\nexit 99\n",
+            encoding="utf-8",
+        )
+        pacman_path.chmod(0o755)
+        env["PATH"] = f"{tmpdir}:{env.get('PATH', '')}"
+        script = f"""
+export MODERN_OVERLAY_INSTALLER_IMPORT=1
+source "{installer_path}"
+PROFILE_OVERRIDE="steamos"
+PROFILE_SELECTED=0
+PLUGIN_DIR_KIND="flatpak"
+ensure_system_packages
+echo "PROFILE_ID=$PROFILE_ID"
+echo "IMMUTABLE=$PROFILE_IMMUTABLE"
+"""
+        output = _run_bash(script, env)
+        pacman_called = marker.exists()
+    assert "PROFILE_ID=steamos" in output
+    assert "IMMUTABLE=1" in output
+    assert "validation passed" in output.lower()
+    assert pacman_called is False
 
 
 def test_fedora_non_ostree_keeps_fedora_profile() -> None:

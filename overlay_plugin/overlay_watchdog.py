@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable, Deque, Mapping, Optional, Sequence, Tuple
 
 LogFunc = Callable[[str], None]
+LaunchResolver = Callable[[], Tuple[Sequence[str], Optional[Mapping[str, str]]]]
 
 
 class OverlayWatchdog:
@@ -25,6 +26,7 @@ class OverlayWatchdog:
         max_restarts: int = 3,
         restart_window: float = 60.0,
         env: Optional[Mapping[str, str]] = None,
+        launch_resolver: Optional[LaunchResolver] = None,
     ) -> None:
         self._command = list(command)
         self._working_dir = working_dir
@@ -34,6 +36,8 @@ class OverlayWatchdog:
         self._max_restarts = max_restarts
         self._restart_window = restart_window
         self._env = dict(env) if env is not None else None
+        self._launch_resolver = launch_resolver
+        self._launch_deferred_logged = False
 
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -80,11 +84,35 @@ class OverlayWatchdog:
     def _run(self) -> None:
         while not self._stop_event.is_set():
             if not self._process or self._process.poll() is not None:
+                if not self._refresh_launch_spec():
+                    self._wait_for_exit(interval=1.0)
+                    continue
                 if not self._can_restart():
                     self._debug("Overlay restart limit reached; watchdog giving up")
                     return
                 self._spawn_overlay()
             self._wait_for_exit(interval=1.0)
+
+    def _refresh_launch_spec(self) -> bool:
+        resolver = self._launch_resolver
+        if resolver is None:
+            return True
+        try:
+            command, environment = resolver()
+        except Exception as exc:
+            message = f"Overlay launch preparation deferred: {exc}"
+            if not self._launch_deferred_logged:
+                self._log(message)
+                self._launch_deferred_logged = True
+            else:
+                self._debug(message)
+            return False
+        self._command = list(command)
+        self._env = dict(environment) if environment is not None else None
+        if self._launch_deferred_logged:
+            self._log("Overlay launch preparation resumed")
+            self._launch_deferred_logged = False
+        return True
 
     def _can_restart(self) -> bool:
         now = time.monotonic()

@@ -36,12 +36,16 @@ PROFILE_SELECTED=0
 PROFILE_SOURCE=""
 PROFILE_ID=""
 PROFILE_LABEL=""
+PROFILE_IMMUTABLE=0
 declare -a PKG_UPDATE_CMD=()
 declare -a PKG_INSTALL_CMD=()
 declare -a PROFILE_PACKAGES_CORE=()
 declare -a PROFILE_PACKAGES_QT=()
 declare -a PROFILE_PACKAGES_WAYLAND=()
 declare -a PROFILE_PACKAGES_FLATPAK=()
+declare -a PROFILE_REQUIRED_COMMANDS=()
+declare -a PROFILE_OPTIONAL_COMMANDS=()
+PROFILE_REQUIRES_PYTHON_VENV=0
 PKG_UPDATE_COMPLETED=0
 PACKAGE_MANAGER_KIND=""
 PACKAGE_STATUS_CHECK_SUPPORTED=0
@@ -284,6 +288,7 @@ def emit_profile(profile):
     print("PROFILE_FOUND=1")
     print(f"PROFILE_ID={shlex.quote(profile.get('id', 'unknown'))}")
     print(f"PROFILE_LABEL={shlex.quote(label)}")
+    print(f"PROFILE_IMMUTABLE={1 if profile.get('immutable') else 0}")
     pkg = profile.get("pkg_manager") or {}
     emit_array("PKG_UPDATE_CMD", pkg.get("update") or [])
     emit_array("PKG_INSTALL_CMD", pkg.get("install") or [])
@@ -292,6 +297,10 @@ def emit_profile(profile):
     emit_array("PROFILE_PACKAGES_QT", packages.get("qt") or [])
     emit_array("PROFILE_PACKAGES_WAYLAND", packages.get("wayland") or [])
     emit_array("PROFILE_PACKAGES_FLATPAK", packages.get("flatpak") or [])
+    validation = profile.get("validation") or {}
+    emit_array("PROFILE_REQUIRED_COMMANDS", validation.get("required_commands") or [])
+    emit_array("PROFILE_OPTIONAL_COMMANDS", validation.get("optional_commands") or [])
+    print(f"PROFILE_REQUIRES_PYTHON_VENV={1 if validation.get('python_venv') else 0}")
 
 
 def emit_compositor(entry):
@@ -406,6 +415,10 @@ select_custom_profile() {
     PROFILE_PACKAGES_QT=()
     PROFILE_PACKAGES_WAYLAND=()
     PROFILE_PACKAGES_FLATPAK=()
+    PROFILE_IMMUTABLE=0
+    PROFILE_REQUIRED_COMMANDS=()
+    PROFILE_OPTIONAL_COMMANDS=()
+    PROFILE_REQUIRES_PYTHON_VENV=0
 }
 
 select_profile_by_id() {
@@ -1992,6 +2005,43 @@ disable_legacy_modern_overlay() {
     fi
 }
 
+validate_immutable_profile_dependencies() {
+    echo "🔒 '$PROFILE_LABEL' uses validation-only dependency handling."
+    echo "    The installer will not run pacman or modify the SteamOS base image."
+    local -a missing_required=()
+    local command_name
+    for command_name in "${PROFILE_REQUIRED_COMMANDS[@]}"; do
+        if command -v "$command_name" >/dev/null 2>&1; then
+            echo "   ✅ Required command available: $command_name"
+        else
+            missing_required+=("$command_name")
+            echo "   ❌ Required command missing: $command_name"
+        fi
+    done
+    if (( PROFILE_REQUIRES_PYTHON_VENV )); then
+        if command -v python3 >/dev/null 2>&1 && python3 -m venv --help >/dev/null 2>&1; then
+            echo "   ✅ Python venv support is available."
+        else
+            missing_required+=("python3 venv support")
+            echo "   ❌ Python venv support is unavailable."
+        fi
+    fi
+    for command_name in "${PROFILE_OPTIONAL_COMMANDS[@]}"; do
+        if command -v "$command_name" >/dev/null 2>&1; then
+            echo "   ✅ Optional command available: $command_name"
+        else
+            echo "   ⚠️  Optional command unavailable: $command_name"
+        fi
+    done
+    if ((${#missing_required[@]} > 0)); then
+        echo "❌ SteamOS validation failed; required host capabilities are missing:" >&2
+        printf '    - %s\n' "${missing_required[@]}" >&2
+        echo "    Do not disable SteamOS read-only mode or use pacman for this installer." >&2
+        return 1
+    fi
+    echo "✅ SteamOS host validation passed without base-system changes."
+}
+
 ensure_system_packages() {
     ensure_distro_profile
     local session_stack
@@ -2001,6 +2051,10 @@ ensure_system_packages() {
     update_cmd="$(format_list_or_none "${PKG_UPDATE_CMD[@]}")"
     install_cmd="$(format_list_or_none "${PKG_INSTALL_CMD[@]}")"
     log_verbose "Package commands: update=(${update_cmd}), install=(${install_cmd})"
+    if (( PROFILE_IMMUTABLE )); then
+        validate_immutable_profile_dependencies
+        return
+    fi
     local ostree_detected=0
     if is_ostree_system; then
         ostree_detected=1

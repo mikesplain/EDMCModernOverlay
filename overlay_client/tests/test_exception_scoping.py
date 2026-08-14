@@ -93,6 +93,7 @@ def test_set_children_click_through_logs_failure(monkeypatch):
 
 
 def test_interaction_controller_logs_transient_parent_failure(monkeypatch):
+    monkeypatch.setattr("overlay_client.interaction_controller.sys.platform", "linux")
     logs: list[str] = []
 
     def _log(msg: str, *args) -> None:

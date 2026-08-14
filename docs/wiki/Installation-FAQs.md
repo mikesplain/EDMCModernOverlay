@@ -36,7 +36,8 @@ Releases ship a `checksums.txt` manifest. Both installers (`install_linux.sh` an
   - Debian / Ubuntu: `python3`, `python3-venv`, `python3-pip`, `rsync`, `curl`, `wmctrl`, plus Qt helpers `libxcb-cursor0`, `libxkbcommon-x11-0` and Wayland helpers `x11-utils`
   - Fedora / RHEL / CentOS Stream: `python3`, `python3-pip`, `python3-virtualenv`, `rsync`, `curl`, `wmctrl`, `libxkbcommon`, `libxkbcommon-x11`, `xcb-util-cursor`, and Wayland helpers `xwininfo`, `xprop`
   - openSUSE / SLE: `python3`, `python3-pip`, `python3-virtualenv`, `rsync`, `curl`, `wmctrl`, plus Qt helpers `libxcb-cursor0`, `libxkbcommon-x11-0`, and Wayland helpers `xprop`, `xwininfo`
-  - Arch / Manjaro / SteamOS: `python`, `python-pip`, `rsync`, `curl`, `wmctrl`, plus Qt helpers `libxcb`, `xcb-util-cursor`, `libxkbcommon`, and Wayland helpers `xorg-xprop`, `xorg-xwininfo`
+  - Arch / Manjaro: `python`, `python-pip`, `rsync`, `curl`, `wmctrl`, plus Qt helpers `libxcb`, `xcb-util-cursor`, `libxkbcommon`, and Wayland helpers `xorg-xprop`, `xorg-xwininfo`
+  - SteamOS: validation only—requires `python3`, Python venv support, `rsync`, and `xprop`; reports `xwininfo`, `curl`, and `flatpak` as optional. It does not run `pacman`, require `wmctrl`, or modify the immutable base image.
   - Wayland-only Python dependency `pydbus` is installed inside `overlay_client/.venv` from `overlay_client/requirements/wayland.txt` when a Wayland session is detected; no system package is required.
   
 ## Compositor-aware overrides (Linux): 
@@ -44,6 +45,20 @@ Releases ship a `checksums.txt` manifest. Both installers (`install_linux.sh` an
 
 ## Installation dependency for x11 tools isn't found 
 If you do a Linux install and you get an error that the x11 dependency can't be found or installed, you may be hitting this [bug](https://github.com/SweetJonnySauce/EDMC-ModernOverlay/issues/15). There isn't a fix for this yet but you may be able to work around this. You specifically need `xwininfo` and `xprop`. If you have those installed, or can install them manually, then you should be able to install without the needed dependency.
+
+## How does Steam Deck Gaming Mode support work?
+
+Use Flatpak EDMC and run the Linux installer from SteamOS Desktop Mode. The
+installer selects the immutable `steamos` profile and validates the existing
+host rather than installing system packages. In Gaming Mode, the plugin starts
+the overlay client outside the Flatpak sandbox, resolves Gamescope's root
+XWayland display before importing Qt, and applies the Gamescope external-overlay
+property automatically.
+
+No manual `DISPLAY` setting is required. Do not disable SteamOS read-only mode
+or use `pacman`. Steam's Performance Overlay must remain disabled while using
+Modern Overlay because Gamescope displays only one of these external overlays
+at a time.
 
 ## Clamp fractional desktop scaling (physical clamp):
 Opt-in setting in EDMC → File → Settings → EDMCModernOverlay. Fractional scaling means your OS display scale is a non-integer (e.g., 125%, 140%) to make UI elements larger; on some setups that can shrink or offset the overlay. Turn this on to keep a 1:1 mapping in those cases; leave it off for integer scales, true HiDPI, or mixed-DPI displays.

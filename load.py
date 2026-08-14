@@ -81,6 +81,19 @@ if __package__:
     from .overlay_plugin.hotkeys import HotkeysManager
     from .overlay_plugin.journal_commands import build_command_helper
     from .overlay_plugin.group_status_enrichment import build_enriched_group_status_lines
+    from .overlay_plugin.gamescope_environment import (
+        GAMESCOPE_DISPLAY_ENV,
+        GAMESCOPE_ENABLE_ENV,
+        GAMESCOPE_HOST_ENV_PATH,
+        GAMESCOPE_HOST_UNSET_KEYS,
+        build_flatpak_gamescope_probe_command,
+        build_gamescope_bootstrap_environment,
+        build_gamescope_launch_environment,
+        detect_gamescope,
+        gamescope_display_candidates,
+        parse_gamescope_xwayland_server_id,
+        select_gamescope_root_display,
+    )
     from .overlay_plugin.plugin_scan_services import get_cached_plugin_statuses
     from .overlay_plugin.command_overlay_groups import (
         ensure_runtime_command_groups,
@@ -156,6 +169,19 @@ else:  # pragma: no cover - EDMC loads as top-level module
     from overlay_plugin.hotkeys import HotkeysManager
     from overlay_plugin.journal_commands import build_command_helper
     from overlay_plugin.group_status_enrichment import build_enriched_group_status_lines
+    from overlay_plugin.gamescope_environment import (
+        GAMESCOPE_DISPLAY_ENV,
+        GAMESCOPE_ENABLE_ENV,
+        GAMESCOPE_HOST_ENV_PATH,
+        GAMESCOPE_HOST_UNSET_KEYS,
+        build_flatpak_gamescope_probe_command,
+        build_gamescope_bootstrap_environment,
+        build_gamescope_launch_environment,
+        detect_gamescope,
+        gamescope_display_candidates,
+        parse_gamescope_xwayland_server_id,
+        select_gamescope_root_display,
+    )
     from overlay_plugin.plugin_scan_services import get_cached_plugin_statuses
     from overlay_plugin.command_overlay_groups import (
         ensure_runtime_command_groups,
@@ -472,6 +498,9 @@ DEFAULT_DEV_SETTINGS: Dict[str, Any] = {
 }
 
 FLATPAK_ENV_FORWARD_KEYS: Tuple[str, ...] = (
+    "DISPLAY",
+    GAMESCOPE_ENABLE_ENV,
+    GAMESCOPE_DISPLAY_ENV,
     "EDMC_OVERLAY_SESSION_TYPE",
     "EDMC_OVERLAY_COMPOSITOR",
     "EDMC_OVERLAY_FORCE_XWAYLAND",
@@ -557,6 +586,9 @@ class _PluginRuntime:
         self._capture_client_stderrout: bool = False
         self._dev_settings: Dict[str, Any] = deepcopy(DEFAULT_DEV_SETTINGS)
         self._flatpak_context = self._detect_flatpak_context()
+        self._gamescope_root_display: Optional[str] = None
+        self._gamescope_display_resolved = False
+        self._gamescope_probe_warning_emitted = False
         self._flatpak_spawn_warning_emitted = False
         self._flatpak_host_warning_emitted = False
         self._load_payload_debug_config(force=True)
@@ -1437,7 +1469,13 @@ class _PluginRuntime:
                 "Overlay launch aborted: no overlay Python interpreter available under overlay_client/.venv or EDMC_OVERLAY_PYTHON."
             )
             return False
-        command = [*python_command, "-m", "overlay_client.overlay_client"]
+        gamescope_detection = detect_gamescope(launch_env)
+        client_module = (
+            "overlay_client.gamescope_bootstrap"
+            if gamescope_detection.enabled
+            else "overlay_client.overlay_client"
+        )
+        command = [*python_command, "-m", client_module]
         overlay_cwd = overlay_root.parent
         LOGGER.debug(
             "Attempting to start overlay client via watchdog: command=%s cwd=%s",
@@ -1452,6 +1490,20 @@ class _PluginRuntime:
             platform_context.get("force_xwayland"),
             launch_env.get("QT_QPA_PLATFORM"),
         )
+        launch_resolver = None
+        if gamescope_detection.enabled:
+
+            def _resolve_gamescope_launch() -> Tuple[Sequence[str], Optional[Mapping[str, str]]]:
+                resolved_env = self._build_overlay_environment()
+                if resolved_env.get(GAMESCOPE_ENABLE_ENV) != "1":
+                    raise RuntimeError("Gamescope root XWayland display is not ready")
+                resolved_python = self._locate_overlay_python(resolved_env)
+                if resolved_python is None:
+                    raise FileNotFoundError("Overlay Python interpreter is unavailable")
+                return [*resolved_python, "-m", "overlay_client.gamescope_bootstrap"], resolved_env
+
+            launch_resolver = _resolve_gamescope_launch
+
         self.watchdog = OverlayWatchdog(
             command,
             overlay_cwd,
@@ -1459,6 +1511,7 @@ class _PluginRuntime:
             debug_log=LOGGER.debug,
             capture_output=self._capture_enabled(),
             env=launch_env,
+            launch_resolver=launch_resolver,
         )
         self._update_capture_state(self._capture_enabled())
         self.watchdog.start()
@@ -3329,7 +3382,12 @@ class _PluginRuntime:
             return None
         LOGGER.info("Launching overlay client via flatpak-spawn host interpreter at %s", host_python)
         env_args = self._flatpak_env_arguments(overlay_env)
-        return [spawn_path, "--host", *env_args, host_python]
+        host_prefix: List[str] = []
+        if overlay_env and overlay_env.get(GAMESCOPE_ENABLE_ENV) == "1":
+            host_prefix = [GAMESCOPE_HOST_ENV_PATH]
+            for key in GAMESCOPE_HOST_UNSET_KEYS:
+                host_prefix.extend(("-u", key))
+        return [spawn_path, "--host", *env_args, *host_prefix, host_python]
 
     def _flatpak_python_command(self, overlay_env: Optional[Dict[str, str]]) -> Optional[List[str]]:
         """Compat shim for legacy callers; delegates to _flatpak_host_command."""
@@ -3407,6 +3465,67 @@ class _PluginRuntime:
             context["app_id"] = flatpak_id
         return context
 
+    def _probe_gamescope_xwayland_server(self, display: str) -> Optional[int]:
+        probe_env = dict(os.environ)
+        for key in GAMESCOPE_HOST_UNSET_KEYS:
+            probe_env.pop(key, None)
+        probe_env["DISPLAY"] = display
+        command = ["xprop", "-root", "GAMESCOPE_XWAYLAND_SERVER_ID"]
+        if self._flatpak_context.get("is_flatpak"):
+            spawn_path = shutil.which("flatpak-spawn")
+            if not spawn_path:
+                LOGGER.debug("Cannot probe Gamescope display %s: flatpak-spawn was not found", display)
+                return None
+            command = build_flatpak_gamescope_probe_command(spawn_path, display)
+        try:
+            result = subprocess.run(
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                env=probe_env,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            LOGGER.debug("Gamescope display probe failed for %s: %s", display, exc)
+            return None
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "no diagnostic output").strip()
+            LOGGER.debug(
+                "Gamescope display probe for %s exited with status %s: %s",
+                display,
+                result.returncode,
+                detail,
+            )
+            return None
+        server_id = parse_gamescope_xwayland_server_id(result.stdout)
+        if server_id is None:
+            LOGGER.debug("Gamescope display probe for %s returned no server id: %s", display, result.stdout.strip())
+        return server_id
+
+    def _resolve_gamescope_root_display(self, environment: Mapping[str, str]) -> Optional[str]:
+        explicit = str(environment.get(GAMESCOPE_DISPLAY_ENV, "")).strip()
+        if explicit:
+            self._gamescope_root_display = explicit
+            self._gamescope_display_resolved = True
+            LOGGER.info("Using explicit Gamescope root display %s", explicit)
+            return explicit
+        if self._gamescope_display_resolved:
+            return self._gamescope_root_display
+        candidates = gamescope_display_candidates(environment)
+        selected = select_gamescope_root_display(candidates, self._probe_gamescope_xwayland_server)
+        self._gamescope_root_display = selected
+        self._gamescope_display_resolved = selected is not None
+        if selected:
+            LOGGER.info("Resolved Gamescope root XWayland display %s", selected)
+        elif not self._gamescope_probe_warning_emitted:
+            LOGGER.warning(
+                "Gamescope detected but root XWayland server index 0 was not found; "
+                "the overlay watchdog will retry before launching the client."
+            )
+            self._gamescope_probe_warning_emitted = True
+        return selected
+
     def _build_overlay_environment(self) -> Dict[str, str]:
         env = dict(os.environ)
         session = (env.get("XDG_SESSION_TYPE") or "").lower()
@@ -3459,6 +3578,19 @@ class _PluginRuntime:
                 env["EDMC_OVERLAY_ENV_OVERRIDES_SKIPPED_EXISTING"] = ",".join(merge_result.skipped_existing)
         except Exception as exc:
             LOGGER.debug("Failed to apply env overrides: %s", exc)
+        if sys.platform.startswith("linux"):
+            gamescope_detection = detect_gamescope(env)
+            if gamescope_detection.enabled:
+                root_display = self._resolve_gamescope_root_display(env)
+                if root_display:
+                    env = build_gamescope_launch_environment(env, root_display)
+                    LOGGER.info(
+                        "Applied Gamescope overlay launch policy: display=%s detection=%s",
+                        root_display,
+                        gamescope_detection.reason,
+                    )
+                else:
+                    env = build_gamescope_bootstrap_environment(env)
         return env
 
     def _overlay_controller_active(self) -> bool:
@@ -3498,10 +3630,12 @@ class _PluginRuntime:
 
     def _platform_context_payload(self) -> Dict[str, Any]:
         session = (os.environ.get("XDG_SESSION_TYPE") or "").lower()
+        gamescope_detection = detect_gamescope(os.environ)
         context = {
-            "session_type": session or "unknown",
-            "compositor": self._detect_wayland_compositor(),
-            "force_xwayland": bool(self._preferences.force_xwayland),
+            "session_type": "x11" if gamescope_detection.enabled else session or "unknown",
+            "compositor": "gamescope" if gamescope_detection.enabled else self._detect_wayland_compositor(),
+            "force_xwayland": True if gamescope_detection.enabled else bool(self._preferences.force_xwayland),
+            "gamescope": gamescope_detection.enabled,
         }
         if self._flatpak_context.get("is_flatpak"):
             context["flatpak"] = True

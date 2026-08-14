@@ -193,14 +193,43 @@
       }
     },
     {
+      "id": "steamos",
+      "label": "SteamOS (immutable)",
+      "match": {
+        "ids": [
+          "steamos"
+        ]
+      },
+      "immutable": true,
+      "validation": {
+        "required_commands": [
+          "python3",
+          "rsync",
+          "xprop"
+        ],
+        "optional_commands": [
+          "xwininfo",
+          "curl",
+          "flatpak"
+        ],
+        "python_venv": true
+      },
+      "pkg_manager": {},
+      "packages": {
+        "core": [],
+        "qt": [],
+        "wayland": [],
+        "flatpak": []
+      }
+    },
+    {
       "id": "arch",
-      "label": "Arch / Manjaro / SteamOS",
+      "label": "Arch / Manjaro",
       "match": {
         "ids": [
           "arch",
           "manjaro",
-          "endeavouros",
-          "steamos"
+          "endeavouros"
         ],
         "id_like": [
           "arch"

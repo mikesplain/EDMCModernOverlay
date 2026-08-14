@@ -25,3 +25,12 @@ def test_initial_platform_context_respects_force(monkeypatch):
     monkeypatch.delenv("EDMC_OVERLAY_FORCE_XWAYLAND", raising=False)
     ctx = _initial_platform_context(_Initial(force_xwayland=True))
     assert ctx.force_xwayland is True
+
+
+def test_initial_platform_context_marks_gamescope(monkeypatch):
+    monkeypatch.setenv("EDMC_OVERLAY_GAMESCOPE", "1")
+    monkeypatch.setenv("EDMC_OVERLAY_COMPOSITOR", "gamescope")
+
+    ctx = _initial_platform_context(_Initial(force_xwayland=False))
+
+    assert ctx.gamescope is True
