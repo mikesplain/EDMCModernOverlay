@@ -136,9 +136,11 @@ def test_gamescope_root_probe_failure_is_not_cached(
     second_environment = runtime._build_overlay_environment()
 
     assert first_environment["DISPLAY"] == ":1"
-    assert "EDMC_OVERLAY_GAMESCOPE" not in first_environment
+    assert first_environment["EDMC_OVERLAY_GAMESCOPE"] == "1"
+    assert first_environment["QT_QPA_PLATFORM"] == "xcb"
+    assert "EDMC_OVERLAY_GAMESCOPE_DISPLAY" not in first_environment
     assert second_environment["DISPLAY"] == ":0"
-    assert second_environment["EDMC_OVERLAY_GAMESCOPE"] == "1"
+    assert second_environment["EDMC_OVERLAY_GAMESCOPE_DISPLAY"] == ":0"
 
 
 def test_gamescope_watchdog_launches_pre_qt_host_bootstrap(
